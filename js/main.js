@@ -90,7 +90,7 @@
     const pin = wide.matches && !reduced; work.classList.toggle('pinned', pin); track.style.transform = ''; work.style.height = ''; travel = 0;
     if (pin) { travel = Math.max(0, track.scrollWidth - innerWidth); work.style.height = innerHeight + travel + 'px'; track.scrollLeft = 0; }
   }
-  const progress = p => { bar.style.transform = `scaleX(${.12 + p * .88})`; nowEl.textContent = 1 + Math.round(p * (cards.length - 1)); };
+  let shown = 0; const progress = p => { bar.style.transform = `scaleX(${.12 + p * .88})`; const n = 1 + Math.round(p * (cards.length - 1)); if (n !== shown) nowEl.textContent = shown = n; };
   track.addEventListener('scroll', () => { if (!travel) progress(clamp(track.scrollLeft / (track.scrollWidth - track.clientWidth || 1), 0, 1)); }, {passive: true});
   // keyboard focus on a card that is off screen moves the page to it
   cards.forEach(c => c.addEventListener('focusin', () => { if (travel && c.querySelector(':focus-visible')) scrollTo({top: runTop() + clamp(c.offsetLeft - 60, 0, travel), behavior: 'instant'}); }));
@@ -102,6 +102,27 @@
     if (travel) { const p = clamp((y - runTop()) / travel, 0, 1); track.style.transform = `translate3d(${-p * travel}px,0,0)`; progress(p); }
   }
   let tick = false; addEventListener('scroll', () => { if (!tick) { tick = true; requestAnimationFrame(() => { tick = false; scroll(); }); } }, {passive: true}); scroll();
+
+  // ----- smooth wheel: a mouse wheel moves in steps, so the page glides to where the wheel points instead of jumping -----
+  if (!reduced && matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    let goal = 0, pos = 0, gliding = false, last = 0;
+    const max = () => document.documentElement.scrollHeight - innerHeight;
+    const glide = now => {
+      if (!gliding) return; const dt = clamp((now - last) / 1000, .001, .05); last = now;
+      if (Math.abs(scrollY - pos) > 3) { gliding = false; return; }                 // something else moved the page: let it
+      pos += (goal - pos) * (1 - Math.exp(-dt * 8)); if (Math.abs(goal - pos) < .4) { pos = goal; gliding = false; }
+      scrollTo({top: pos, behavior: 'instant'}); scroll(); if (gliding) requestAnimationFrame(glide);
+    };
+    addEventListener('wheel', e => {
+      if (e.ctrlKey || e.shiftKey || e.defaultPrevented || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault();
+      if (!gliding) { goal = pos = scrollY; }
+      goal = clamp(goal + e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1), 0, max());
+      if (!gliding) { gliding = true; last = performance.now(); requestAnimationFrame(glide); }
+    }, {passive: false});
+    for (const n of ['keydown', 'pointerdown', 'resize']) addEventListener(n, () => { gliding = false; });
+  }
+  // cards must not open and close under the cursor while the row is moving
+  let still; addEventListener('scroll', () => { if (!travel) return; track.classList.add('moving'); clearTimeout(still); still = setTimeout(() => track.classList.remove('moving'), 130); }, {passive: true});
 
   // ----- round "Visit" cursor on the project cards -----
   const puck = $('#puck'); track.addEventListener('pointermove', e => { const over = e.pointerType !== 'touch' && !!e.target.closest('.card a'); puck.classList.toggle('on', over); puck.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`; });
@@ -142,7 +163,7 @@
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.clearColor(.039, .039, .047, 1);
 
     about.classList.add('live'); layoutWork();
-    let w, h, on = false, cx = 0, cy = 0, tx = 0, ty = 0, mx = .5, my = .35, seen = false, cur = -1;
+    let w, h, was = 0, on = false, cx = 0, cy = 0, tx = 0, ty = 0, mx = .5, my = .35, seen = false, cur = -1;
     const size = () => { const d = Math.min(devicePixelRatio || 1, 2); w = cv.clientWidth; h = cv.clientHeight; cv.width = w * d; cv.height = h * d; gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(u.view, w, h); }; new ResizeObserver(size).observe(cv); size();
     about.addEventListener('pointermove', e => { const b = cv.getBoundingClientRect(); tx = (e.clientX - b.left) / w - .5; ty = (e.clientY - b.top) / h - .5; seen = e.pointerType !== 'touch'; });
     const S = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, mix = (a, b, k) => a + (b - a) * k;
@@ -156,7 +177,7 @@
     }
     function render(now) {
       if (!on) return; requestAnimationFrame(render); if (document.hidden) return;
-      const box = about.getBoundingClientRect(), goal = clamp(-box.top / (box.height - h), 0, 1) * 9.4; cur = cur < 0 ? goal : cur + (goal - cur) * .16; const t = cur, small = w <= 820;
+      const box = about.getBoundingClientRect(), goal = clamp(-box.top / (box.height - h), 0, 1) * 9.4; dt = clamp((now - was) / 1000, .001, .05); was = now; cur = cur < 0 ? goal : cur + (goal - cur) * (1 - Math.exp(-dt * 14)); const t = cur, small = w <= 820;
       cx += (tx - cx) * .08; cy += (ty - cy) * .08;
       const shrink = S(0, .9, t), scan = clamp((t - 1.3) / 1.7, 0, 1), relief = S(3.3, 4.1, t) * (1 - S(8, 8.7, t)), split = S(4, 4.8, t) * (1 - S(7.7, 8.4, t)), lamp = S(8.3, 8.8, t);
       const base = small ? Math.min(w * .62, h * .36) : Math.min(h * .47, w * .25), big = small ? Math.min(w * 1.05, h * .62) : h, mid = small ? h * .3 : h * (.58 - .06 * lamp);
