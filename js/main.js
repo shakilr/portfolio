@@ -73,8 +73,8 @@
   function layoutHero(first) {
     hero.size(); const w = hero.w, h = hero.h, p = parseFloat(getComputedStyle($('.hero')).paddingLeft), small = w <= 820, foot = $('.role').getBoundingClientRect().top - $('.hero').getBoundingClientRect().top;
     let name;
-    if (small) name = words(['SHAKIL', 'REHMAN'], p, 76, w - p * 2, h * .27);
-    else name = words(['SHAKIL', 'REHMAN'], p, 84, w * .5, foot - 104);
+    if (small) name = words(['SHAKIL', 'UR REHMAN'], p, 76, w - p * 2, h * .27);
+    else name = words(['SHAKIL', 'UR REHMAN'], p, 84, w * .5, foot - 104);
     hero.to(name.pts, first && !reduced ? '' : 'now');
   }
   function start() {
